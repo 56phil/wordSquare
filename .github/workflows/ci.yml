@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    # macOS: the front end links Curses and the ApplicationServices framework.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install boost ninja llvm
+          python3 -m pip install --user --break-system-packages clang-format==23.1.8
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: cmake --preset ci
+
+      - name: Build
+        run: cmake --build --preset ci
+
+      - name: Test
+        run: ctest --preset ci
+
+      - name: Check formatting
+        run: cmake --build --preset ci --target format-check
+
+      - name: Run clang-tidy
+        run: cmake --build --preset ci --target tidy

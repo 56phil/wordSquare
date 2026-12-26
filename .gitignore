@@ -1,3 +1,14 @@
+# Build output
+/build/
+/compile_commands.json
+/.cache/
+.DS_Store
+compile_flags.txt
+
+# Program output
+checkpoint.dat
+*-results.txt
+
 # Prerequisites
 *.d
 
@@ -31,5 +42,6 @@
 *.out
 *.app
 solve
-# nacOS files
-DS_Store
+
+# Debug symbols
+*.dSYM/
