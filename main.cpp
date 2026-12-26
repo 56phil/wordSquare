@@ -19,24 +19,30 @@ file.
 
 The program is written in C++ and makes use of several standard libraries,
 including <algorithm>, <cctype>, <chrono>, <fstream>, <iomanip>, <ios>,
-<iostream>, <set>, <sstream>, <stdexcept>, <string>, <unordered_map>,
-<unordered_set>, <utility>, and <vector>.
+<iostream>, <set>, <sstream>, <tring>, <unordered_map>, <unordered_set>, and
+<vector>.
 *******************************************************************************/
 
+#include <ApplicationServices/ApplicationServices.h>
+#include <ncurses.h>
+
 #include <algorithm>
+#include <boost/archive/text_iarchive.hpp>
+#include <boost/archive/text_oarchive.hpp>
+#include <boost/serialization/unordered_set.hpp>
+#include <boost/serialization/vector.hpp>
 #include <cctype>
 #include <chrono>
 #include <fstream>
 #include <iomanip>
 #include <ios>
 #include <iostream>
-#include <set>
 #include <sstream>
-#include <stdexcept>
+/* #include <stdexcept> */
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
-#include <utility>
+/* #include <utility> */
 #include <vector>
 
 using namespace std::chrono;
@@ -108,7 +114,7 @@ public:
   }
 
   void reset() {
-    word = "";
+    word.clear();
     score = 0;
   }
 
@@ -121,6 +127,13 @@ public:
   }
   bool operator<(const Word &other) const {
     return word < other.word && score < other.score;
+  }
+
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive &ar, const unsigned int version) {
+    ar & word;
+    ar & score;
   }
 };
 
@@ -146,9 +159,19 @@ template <> struct hash<unordered_set<Word>> {
 };
 } // namespace std
 
+// struct SetHash {
+//   template <class T1> std::size_t operator()(const std::set<T1> &set) const {
+//     std::size_t size = set.size();
+//     std::size_t hash = 0;
+//     for (auto &item : set) {
+//       hash ^= std::hash<T1>{}(item) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+//     }
+//     return hash;
+//   }
+// };
 typedef std::unordered_set<Word> sWord;
-typedef std::unordered_set<sWord> ussWord;
 typedef std::vector<Word> vWord;
+typedef std::unordered_set<std::string> usString;
 
 /*******************************************************************************
  Solution class.
@@ -158,6 +181,7 @@ private:
   sWord wordCollection;
   int score;
   ul dur;
+  std::string key;
   std::unordered_set<int> letters; // all letters in solution
 
   void removeContentsFromLetters(std::string lttrs) {
@@ -181,7 +205,7 @@ public:
 
   bool isEmpty() { return wordCollection.empty(); }
 
-  bool isSolved() { return wordCollection.size() == SOLUTION_SIZE; }
+  bool isFull() { return wordCollection.size() == SOLUTION_SIZE; }
 
   sWord getWordCollection() { return wordCollection; }
 
@@ -190,11 +214,24 @@ public:
     dur = duration_cast<milliseconds>(tmp).count();
   }
 
+  void makeKey() {
+    key.clear();
+    for (auto wrd : wordCollection) {
+      key += wrd.getWord();
+    }
+  }
+
   std::string formatSolution() {
+    std::vector<std::string> vString;
+    vString.clear();
+    for (auto aWord : this->wordCollection) {
+      vString.push_back(aWord.getWord());
+    }
+    std::sort(vString.begin(), vString.end());
     std::stringstream sst;
     sst << this->score;
-    for (auto aWord : this->wordCollection) {
-      sst << ' ' << aWord.getWord();
+    for (auto s : vString) {
+      sst << ' ' << s;
     }
     sst << ' ' << this->dur << std::endl;
     return sst.str();
@@ -204,14 +241,19 @@ public:
 
   int getScore() const { return score; }
 
+  std::string getKey() { return key; }
+
   void addWord(Word aWord) {
     if (wordCollection.size() >= SOLUTION_SIZE) {
       throw SolutionException(" Solution size error.");
     }
     for (auto lttr : aWord.getWord()) {
       letters.insert(lttr);
+    };
+    wordCollection.insert(aWord);
+    if (isFull()) {
+      makeKey();
     }
-    wordCollection.insert(aWord.getWord());
   }
 
   void removeWord(Word aWord) {
@@ -224,6 +266,7 @@ public:
   void reset() {
     letters.clear();
     wordCollection.clear();
+    key.clear();
     score = 0;
     dur = 0;
   }
@@ -236,11 +279,19 @@ public:
     return sum;
   }
 
-  void setScore(mChar freqMap) {
+  void setScore() {
     score = 0;
     for (auto aWord : wordCollection) {
-      score += scoreWord(aWord.getWord(), freqMap);
+      score += aWord.getScore();
     }
+  }
+
+  friend class boost::serialization::access;
+  template <class Archive>
+  void serialize(Archive &ar, const unsigned int version) {
+    ar & wordCollection;
+    ar & score;
+    ar & dur;
   }
 };
 typedef std::vector<Solution> vSol;
@@ -248,26 +299,27 @@ typedef std::vector<Solution> vSol;
 /*******************************************************************************
  prototypes
  *******************************************************************************/
+bool fileExists(const std::string &);
+bool loadCheckpoint(vSol &, vWord &);
 std::string intName(ul);
 std::string teenName(ul);
 std::string tensName(ul);
-ul scoreString(mChar &, const std::string &);
-void formatSteadyClockDuration(std::string &, const steady_clock::time_point &,
-                               const steady_clock::time_point &,
-                               const bool &b = false);
-void formatTime(std::string &, bool = true, bool = true);
-void getData(const std::string &);
 void augmentFreqMap(mChar &, const std::string &);
-void initialization(const int &, char *[], vWord &, mChar &);
+void augmentSolutions(const std::string &, vSol &, Solution &, usString &);
+void formatDuration(std::string &, const steady_clock::time_point &,
+                    const steady_clock::time_point &, const bool & = false);
+void getData(const std::string &);
+void initialization(const int &, char *[], vWord &, mChar &, vSol &,
+                    usString &);
 void makeLowercase(std::string &str);
+void makeTimestamp(std::string &, bool = true, bool = true);
 void prependFNwithTS(std::string &, std::string &);
-void pushCurrentSolutionOnSolutions(const mChar &, vSol &, Solution &,
-                                    ussWord &);
-void readWordsFromStorage(const std::string &, vWord &, mChar &);
+void readWordsFromStorage(const std::string &, vWord &, mChar &, int);
+void recursiveSearch(vWord &, Solution &, vSol &, usString &);
+void setCheckpoint(vSol &, vWord &);
 void termination(const steady_clock::time_point &, vSol &);
 void writeResultsToStorage(const vSol &);
 void writeWordsWithoutDupeLetters(const std::string &, vWord &);
-void recursiveSearch(vWord &, Solution &, vSol &, const mChar &, ussWord &);
 
 /********************************************************************************
  main
@@ -280,27 +332,27 @@ void recursiveSearch(vWord &, Solution &, vSol &, const mChar &, ussWord &);
 int main(int argc, char *argv[]) {
   int rc(0);
   auto startTime = steady_clock::now();
-  std::string ts("");
-  formatTime(ts);
-  std::cout << ts << " \tStarting solve. This will take some time.\n";
+  std::string timestamp("");
+  makeTimestamp(timestamp);
+  std::cout << timestamp << " \tStarting search. This will take some time.";
 
   mChar freqMap;  // frequencies of each letter
   vSol solutions; // all identified solutions
   vWord words;    // Word objects from input file
-  ussWord solutionSets;
+  usString keys;  // a collection of solution fingerprints
 
   freqMap.clear();
   solutions.clear();
   words.clear();
-  solutionSets.clear();
+  keys.clear();
 
-  initialization(argc, argv, words, freqMap);
+  initialization(argc, argv, words, freqMap, solutions, keys);
 
   Solution currentSolution; // temporary woekspace
   currentSolution.reset();
 
   if (words.size() > 0) {
-    recursiveSearch(words, currentSolution, solutions, freqMap, solutionSets);
+    recursiveSearch(words, currentSolution, solutions, keys);
     termination(startTime, solutions);
   } else {
     rc = 42;
@@ -320,24 +372,17 @@ int main(int argc, char *argv[]) {
  returns: nothing
  objective: 1) score currentSolution 2) put on the vector 3) display solution
             4) get current solution ready for next one.
- method:  add an ordered set to solutionIDSet if it is unique.
+ method:  add solution key to keys to ensure no other permutations are
+ identified. add current solution to solutions. Display solution,
  ********************************************************************************/
-
-void pushCurrentSolutionOnSolutions(const mChar &freqMap, vSol &solutions,
-                                    Solution &currentSolution,
-                                    ussWord &solutionIDSet) {
-
-  if (solutionIDSet.count(currentSolution.getWordCollection()) == 0) {
-    solutionIDSet.insert(
-        currentSolution.getWordCollection()); // save solution ID
-    currentSolution.setScore(freqMap);
-    currentSolution.setDur();
-    solutions.emplace_back(currentSolution);
-    std::string ts("");
-    formatTime(ts);
-    std::cout << ts << std::setw(7) << std::right << solutions.size() << ". "
-              << currentSolution.formatSolution();
-  }
+void pushCurrentSolutionOnSolutions(Solution &cs, vSol &solutions) {
+  cs.setScore();
+  cs.setDur();
+  solutions.emplace_back(cs);
+  std::string timestamp("");
+  makeTimestamp(timestamp);
+  std::cout << timestamp << std::setw(7) << std::right << solutions.size()
+            << ". " << cs.formatSolution();
 }
 
 /********************************************************************************
@@ -351,20 +396,20 @@ void pushCurrentSolutionOnSolutions(const mChar &freqMap, vSol &solutions,
  method:  add a word (five letter string) to the current Solution. When there
  are five strings in the current Solution, give it to the solution vector.
  ********************************************************************************/
+void recursiveSearch(vWord &words, Solution &cs, vSol &solutions,
+                     usString &keys) {
+  if (cs.isFull() && keys.count(cs.getKey()) == 0) {
+    keys.insert(cs.getKey());
+    pushCurrentSolutionOnSolutions(cs, solutions);
+    setCheckpoint(solutions, words);
+    return;
+  }
 
-void recursiveSearch(vWord &words, Solution &currentSolution, vSol &solutions,
-                     const mChar &freqMap, ussWord &solutionIDSet) {
   for (auto &aWord : words) { // foreach word in vector
-    if (currentSolution.isSolved()) {
-      pushCurrentSolutionOnSolutions(freqMap, solutions, currentSolution,
-                                     solutionIDSet);
-      return;
-    }
-    if (currentSolution.canAddWord(aWord.getWord())) {
-      currentSolution.addWord(aWord);
-      recursiveSearch(words, currentSolution, solutions, freqMap,
-                      solutionIDSet);
-      currentSolution.removeWord(aWord.getWord());
+    if (cs.canAddWord(aWord)) {
+      cs.addWord(aWord);
+      recursiveSearch(words, cs, solutions, keys);
+      cs.removeWord(aWord);
     }
   }
 }
@@ -375,8 +420,8 @@ void recursiveSearch(vWord &words, Solution &currentSolution, vSol &solutions,
        string address
  returns: nothing
  objective: accumulate letter occurences
- method: using each letter from word, increment the counter associated with that
- character,
+ method: using each letter from word, increment the counter associated with
+ that character,
  ********************************************************************************/
 
 void augmentFreqMap(mChar &freqMap, const std::string &aString) {
@@ -398,33 +443,50 @@ void augmentFreqMap(mChar &freqMap, const std::string &aString) {
  score, ascending
  ********************************************************************************/
 
-void initialization(const int &argc, char *argv[], vWord &words,
-                    mChar &freqMap) {
-  std::string ts("");
-  formatTime(ts);
+void initialization(const int &argc, char *argv[], vWord &words, mChar &freqMap,
+                    vSol &solutions, usString &keys) {
+  std::string timeStamp("");
+  makeTimestamp(timeStamp);
 
-  std::string iFilePath(
-      "/Users/prh/code/txt/td/words.txt"); // default file path
-  if (argc >= 2) {
-    iFilePath = argv[1];
+  int sortParameter(0); // default: no sort
+  if (argc > 1)
+    sortParameter = atoi(argv[1]);
+
+  std::string iFilePath("/Users/prh/code/txt/td/words.txt"); // default fp
+  if (argc >= 3) {
+    iFilePath = argv[2];
   }
 
   std::string oFilePath(
-      "/home/p/code/txt/out/wordsolutionSize.txt"); // default file path
-  if (argc >= 3) {
-    oFilePath = argv[2];
-  }
-  prependFNwithTS(ts, oFilePath);
-
-  std::string dupelessFilePath(""); // no default for dupeless output fp
+      "/home/p/code/txt/out/wordsolutionSize.txt"); // default fp
   if (argc >= 4) {
-    dupelessFilePath = argv[3];
+    oFilePath = argv[3];
+  }
+  prependFNwithTS(timeStamp, oFilePath);
+
+  std::string dupelessFilePath(""); // no default for dupeless fp
+  if (argc >= 5) {
+    dupelessFilePath = argv[4];
   }
 
-  readWordsFromStorage(iFilePath, words, freqMap);
+  char cwd[1024];
+  if (getcwd(cwd, sizeof(cwd)) != NULL) {
+    std::cout << "Current working directory: " << cwd << std::endl;
+  } else {
+    std::cout << "getcwd() error" << std::endl;
+  }
 
-  if (argc >= 4) {
-    prependFNwithTS(ts, dupelessFilePath);
+  if (loadCheckpoint(solutions, words)) {
+    for (auto cs : solutions) {
+      keys.insert(cs.getKey());
+    }
+  } else {
+    readWordsFromStorage(iFilePath, words, freqMap, sortParameter);
+    solutions.clear();
+  }
+
+  if (argc >= 5) {
+    prependFNwithTS(timeStamp, dupelessFilePath);
     writeWordsWithoutDupeLetters(dupelessFilePath, words);
   }
 }
@@ -436,8 +498,8 @@ void initialization(const int &argc, char *argv[], vWord &words,
  returns: nothing
  objective: make a timestamp the first part of the file name.
  method: find position of filename
-         when entire string os file name, place time stamp in front of file name
-         otherwise, insert timestamp after last '/'
+         when entire string os file name, place time stamp in front of file
+ name otherwise, insert timestamp after last '/'
  ********************************************************************************/
 
 void prependFNwithTS(std::string &ts, std::string &fp) {
@@ -452,7 +514,8 @@ void prependFNwithTS(std::string &ts, std::string &fp) {
 /*******************************************************************************
  readWordsFromStorage
  gets:  string address
- sWord address
+        vWord address
+        mChar address
  returns: nothing
  objective: get the word list from storage
  fill the vector with new Word objects
@@ -468,18 +531,16 @@ void prependFNwithTS(std::string &ts, std::string &fp) {
  ********************************************************************************/
 
 void readWordsFromStorage(const std::string &inFilePath, vWord &words,
-                          mChar &freqMap) {
+                          mChar &freqMap, int sortParameter) {
   const std::string alphabet("abcdefghijklmnopqrstuvwxyz");
   std::string element;
   for (char c : alphabet) {
     freqMap[c] = 0;
   }
 
-  std::string ts("");
+  std::string timestamp("");
   int linesRead(0);
   int rejects(0);
-  // std::unordered_set<std::string> sString;
-  // sString.clear();
   std::ifstream fin(inFilePath);
   if (fin.is_open()) {
     std::unordered_set<std::string> lines;
@@ -498,23 +559,57 @@ void readWordsFromStorage(const std::string &inFilePath, vWord &words,
         words.emplace_back(tmp);
       } catch (const DataValidationException &e) {
         rejects++;
-        std::cerr << "Data validation error: \t" << l << " \t" << e.what()
+        std::cout << "Data validation error: \t" << l << " \t" << e.what()
                   << std::endl;
       }
     }
 
-    std::sort(words.begin(), words.end(), [](const Word &a, const Word &b) {
-      return a.getScore() < b.getScore();
-    });
+    makeTimestamp(timestamp);
 
-    formatTime(ts);
-    std::cout << ts << " \tLines read: " << linesRead
+    switch (sortParameter) {
+    case 1:
+      std::sort(words.begin(), words.end(), [](const Word &a, const Word &b) {
+        return a.getScore() < b.getScore();
+      });
+      std::cout << timestamp << " \tAscendiing by score.\n";
+      break;
+
+    case 2:
+      std::sort(words.begin(), words.end(), [](const Word &a, const Word &b) {
+        return a.getScore() > b.getScore();
+      });
+      std::cout << timestamp << " \tDescending by score.\n";
+      break;
+
+    case 3:
+      std::sort(words.begin(), words.end(), [](const Word &a, const Word &b) {
+        return a.getWord() < b.getWord();
+      });
+      std::cout << timestamp << " \tAscendiing by content." << std::endl;
+      break;
+
+    case 4:
+      std::sort(words.begin(), words.end(), [](const Word &a, const Word &b) {
+        return a.getWord() > b.getWord();
+      });
+      std::cout << timestamp << " \tDescending by content.\n";
+      break;
+
+    default:
+      std::cout << timestamp << " \tNo sorting performed.\n";
+      break;
+    }
+
+    std::cout << std::endl;
+    std::cout.flush();
+
+    makeTimestamp(timestamp);
+    std::cout << timestamp << " \tLines read: " << linesRead
               << " \tValidation errors: " << rejects
-              << " \tsolutionSize unique letter words kept: " << words.size()
-              << '\n';
+              << " \tunique letter words kept: " << words.size() << '\n';
   } else {
-    formatTime(ts);
-    std::cerr << ts << " \t" << inFilePath << " did not open.\n";
+    makeTimestamp(timestamp);
+    std::cout << timestamp << " \t" << inFilePath << " did not open.\n";
   }
 }
 
@@ -525,13 +620,13 @@ void readWordsFromStorage(const std::string &inFilePath, vWord &words,
  returns: nothing
  objective:  put a list of solutionSize letter words with no duplicate letters
  to storage
- method:  opens outfile for each word: write a record close file when last word
-          is written.
+ method:  opens outfile for each word: write a record close file when last
+ word is written.
  ********************************************************************************/
 
 void writeWordsWithoutDupeLetters(const std::string &fp, vWord &words) {
   std::ofstream outputFile(fp);
-  std::string ts("");
+  std::string timestamp("");
 
   if (outputFile.is_open()) {
     for (auto &aWord : words) {
@@ -540,11 +635,11 @@ void writeWordsWithoutDupeLetters(const std::string &fp, vWord &words) {
 
     outputFile.close();
 
-    formatTime(ts);
-    std::cout << ts << " \t" << words.size()
+    makeTimestamp(timestamp);
+    std::cout << timestamp << " \t" << words.size()
               << " Strings written to file successfully.\n";
   } else {
-    std::cerr << ts << " \tFailed to open " << fp << ".\n";
+    std::cout << timestamp << " \tFailed to open " << fp << ".\n";
   }
 }
 
@@ -562,10 +657,10 @@ void writeWordsWithoutDupeLetters(const std::string &fp, vWord &words) {
  ********************************************************************************/
 
 void writeResultsToStorage(const vSol &solutions) {
-  std::string ts;
-  formatTime(ts);
-  ts += "results.txt";
-  std::ofstream ofx(ts);
+  std::string timestamp;
+  makeTimestamp(timestamp);
+  timestamp += "results.txt";
+  std::ofstream ofx(timestamp);
   for (auto solution : solutions) {
     ofx << solution.formatSolution();
   }
@@ -582,10 +677,8 @@ void writeResultsToStorage(const vSol &solutions) {
  objective: The string is filled in with the two given time points
  ********************************************************************************/
 
-void formatSteadyClockDuration(std::string &durStr,
-                               const steady_clock::time_point &start,
-                               const steady_clock::time_point &end,
-                               const bool &fancy) {
+void formatDuration(std::string &durStr, const steady_clock::time_point &start,
+                    const steady_clock::time_point &end, const bool &fancy) {
   auto dur(end - start);
   auto durationInSeconds(duration_cast<seconds>(dur).count());
   const int secsInDay(86'400);
@@ -635,14 +728,14 @@ void termination(const steady_clock::time_point &startTime, vSol &solutions) {
   writeResultsToStorage(solutions);
   auto stopTime = steady_clock::now();
   std::string durStr("");
-  formatSteadyClockDuration(durStr, startTime, stopTime, true);
-  std::string ts("");
-  formatTime(ts);
-  std::cout << '\n' << ts << " \t" << durStr << '\n';
+  formatDuration(durStr, startTime, stopTime, true);
+  std::string timestamp("");
+  makeTimestamp(timestamp);
+  std::cout << '\n' << timestamp << " \t" << durStr << '\n';
 
-  formatTime(ts);
-  std::cout << ts << " \tString search complete. Solutions identified: "
-            << solutions.size() << ".\n";
+  makeTimestamp(timestamp);
+  std::cout << timestamp << " \tString search complete. Solutions identified: "
+            << solutions.size() << ".";
 }
 
 /*******************************************************************************
@@ -655,10 +748,10 @@ void termination(const steady_clock::time_point &startTime, vSol &solutions) {
  method:
  ********************************************************************************/
 
-void formatTime(std::string &tms, bool doDate, bool doTime) {
+void makeTimestamp(std::string &tms, bool doDate, bool doTime) {
   time_t rawtime;
   struct tm *timeinfo;
-  char buffer[256];
+  char buffer[1024];
 
   time(&rawtime);
   timeinfo = localtime(&rawtime);
@@ -683,3 +776,36 @@ void makeLowercase(std::string &str) {
   std::transform(str.begin(), str.end(), str.begin(),
                  [](unsigned char c) { return std::tolower(c); });
 }
+
+void setCheckpoint(vSol &solutions, vWord &words) {
+  std::ofstream ofs("checkpoint.dat");
+  boost::archive::text_oarchive oa(ofs);
+  oa << words;
+  oa << solutions;
+  ofs.close();
+}
+
+bool fileExists(const std::string &filename) {
+  std::ifstream file(filename);
+  return file.good();
+}
+
+bool loadCheckpoint(vSol &solutions, vWord &words) {
+  std::string icpfs("checkpoint.dat");
+  if (fileExists(icpfs)) {
+    std::ifstream ifs(icpfs);
+    boost::archive::text_iarchive ia(ifs);
+    ia >> words;
+    ia >> solutions;
+    ifs.close();
+    return true;
+  }
+  return false;
+}
+
+// void moveCursor(float x, float y) {
+//     CGPoint newLoc;
+//     newLoc.x = x;
+//     newLoc.y = y;
+//     CGWarpMouseCursorPosition(newLoc);
+// }
